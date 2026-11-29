@@ -520,3 +520,7 @@ CI 會在 `main` 的 push 與所有 pull request 上，使用 Node.js 14、18、
 ## 多 Agent 流水線
 
 本 repo 是 [agent-relay](https://github.com/SanHsien/agent-relay) 多 Agent 派工與驗收流水線的一環（角色：額度與重置時間查詢）。與 agent-relay 的整合規劃中（Phase 2）。協定規格與所有相關 repo 的總目錄見 agent-relay。
+
+---
+
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/SanHsien)
