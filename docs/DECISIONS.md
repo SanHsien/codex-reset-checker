@@ -88,3 +88,9 @@
 - **決定**：不在日常使用者環境跑，改在 Windows Sandbox 裡跑，列在 `ROADMAP.md` 近期；Sandbox 內的操作由 Claude 主 session 以 agent-desktop 代做，不留給維護者。純函式與解析的回歸測試已存在於 `tools/tests/test_windows_scripts.py`，不重複。
 - **環境實查（2026-11-08）**：`C:\Windows\System32\WindowsSandbox.exe` 與 `WindowsSandboxClient.exe` 存在；Hyper-V 相關服務（`vmcompute`、`hvhost`、`CmService`）執行中。Sandbox 功能是否已啟用未能證實：`Get-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM` 需要系統管理員權限，非提升身分被拒；元件存放區裡該功能的主套件狀態為 Staged（語言套件為 Installed）。因此第一步是確認功能狀態，若未啟用由維護者以系統管理員啟用並重新開機，這是唯一留給人的關卡。
 - **後續**：驗收通過後把結果寫回 `REVIEW.md`；它同時是中期「發布包含 Windows 修正的執行檔」的前提之一。
+
+## 2026-12-26：CI 只在 Windows 跑
+
+維護者只使用 Windows（2026-12-22 決定不維護 macOS 與 Linux）。Ubuntu 的 Node.js 14～24 測試矩陣已移除，保留 Windows gate（Node.js 22）；同步上游時不要帶回來。只在上游執行的發布工作不動。
+
+**重審條件**：要在 Linux 或 macOS 上實際使用時。

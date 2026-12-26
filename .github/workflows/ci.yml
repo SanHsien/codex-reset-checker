@@ -62,37 +62,6 @@ jobs:
             scripts/install.ps1
             codex-reset-tray.bat
 
-  test:
-    name: Node.js ${{ matrix.node-version }} (ubuntu)
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        node-version:
-          - 14
-          - 18
-          - 20
-          - 22
-          - 24
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ matrix.node-version }}
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run tests
-        run: npm test
-
-      - name: Verify package contents
-        run: npm pack --dry-run
-
   release_check:
     name: Check package version change
     # 硬閘門：只在上游官方 repo 執行 release 檢查
@@ -144,7 +113,7 @@ jobs:
     name: Publish npm package and GitHub Release
     if: github.repository == 'doggy8088/codex-reset-checker' && needs.release_check.outputs.should_release == 'true'
     needs:
-      - test
+      - windows_gate
       - release_check
     runs-on: ubuntu-latest
     concurrency:
