@@ -191,7 +191,13 @@ try {
         Assert-ExactText (Get-FileHash -LiteralPath $exe).Hash (Get-FileHash -LiteralPath $sourceExe).Hash 'Unexpected binary'
         foreach ($file in $files) { Assert-File (Join-Path $installDir $file) }
         Assert-Shortcut $wsh (Join-Path $menu 'Codex Reset Checker (CLI).lnk') 'powershell.exe' '--watch' $installDir
-        Assert-Shortcut $wsh (Join-Path $menu 'Codex Reset Tray (常駐監看).lnk') 'wscript.exe' 'launch-tray.vbs' $installDir
+        # Read the installed shortcut through an ASCII file name for WSH, too.
+        $trayLink = Join-Path $menu 'Codex Reset Tray (常駐監看).lnk'
+        Assert-File $trayLink
+        $inspectionLink = Join-Path $root.FullName 'inspect.lnk'
+        Copy-Item -LiteralPath $trayLink -Destination $inspectionLink -Force
+        Assert-Shortcut $wsh $inspectionLink 'wscript.exe' 'launch-tray.vbs' $installDir
+        Assert-Condition (@(Get-ChildItem -LiteralPath $menu -File -Filter '*.lnk').Count -eq 2) 'Unexpected shortcut count'
         Assert-DirectoryAbsent $desktop
         Assert-DirectoryAbsent $startup
     }

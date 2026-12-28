@@ -339,3 +339,34 @@ def test_tray_query_deadline_and_streams(shell: str | None, mode: str, tmp_path:
             subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
                            capture_output=True, timeout=10)
             proc.communicate(timeout=10)
+
+
+@needs_pwsh
+@pytest.mark.skipif(os.name != "nt", reason="Windows Shell only")
+def test_tray_shortcut_keeps_unicode_name_on_reinstall(tmp_path: Path) -> None:
+    # Exercise only the shortcut block, with both paths inside the test directory.
+    installer = (ROOT / "scripts/install.ps1").read_text(encoding="utf-8")
+    start = installer.index("    $trayLink = Join-Path $menuAppFolder")
+    end = installer.index("    # 4.3", start)
+    script = tmp_path / "shortcut.ps1"
+    script.write_text(
+        """
+$ErrorActionPreference = 'Stop'
+$menuAppFolder = $PSScriptRoot
+$InstallDir = $PSScriptRoot
+$targetIco = Join-Path $PSScriptRoot 'unused.ico'
+$wsh = New-Object -ComObject WScript.Shell
+foreach ($pass in 1..2) {
+    $trayVbs = Join-Path $PSScriptRoot "launch-$pass.vbs"
+"""
+        + installer[start:end]
+        + """
+}
+""",
+        encoding="utf-8",
+    )
+    run = run_pwsh(["-File", str(script)], cwd=tmp_path)
+    assert run.returncode == 0, run.stderr
+    link = tmp_path / "Codex Reset Tray (常駐監看).lnk"
+    assert list(tmp_path.glob("*.lnk")) == [link]
+    assert "launch-2.vbs".encode("utf-16-le") in link.read_bytes()

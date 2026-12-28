@@ -120,13 +120,26 @@ try {
 
     # 4.2 GUI 系統匣小工具捷徑
     $trayVbs = Join-Path $scriptsDir "launch-tray.vbs"
-    $shortcutTray = $wsh.CreateShortcut((Join-Path $menuAppFolder "Codex Reset Tray (常駐監看).lnk"))
-    $shortcutTray.TargetPath = "wscript.exe"
-    $shortcutTray.Arguments = "`"$trayVbs`""
-    $shortcutTray.WorkingDirectory = $InstallDir
-    if (Test-Path -LiteralPath $targetIco) { $shortcutTray.IconLocation = "$targetIco,0" }
-    $shortcutTray.Description = "Codex Reset Checker 系統匣常駐小工具"
-    $shortcutTray.Save()
+    # WScript.Shell may convert the file name to the active ANSI code page.
+    # Save with an ASCII leaf, then use the Unicode filesystem API.
+    $trayLink = Join-Path $menuAppFolder "Codex Reset Tray (常駐監看).lnk"
+    $stagingLink = Join-Path $menuAppFolder ("tray-" + [Guid]::NewGuid().ToString('N') + ".lnk")
+    try {
+        $shortcutTray = $wsh.CreateShortcut($stagingLink)
+        $shortcutTray.TargetPath = "wscript.exe"
+        $shortcutTray.Arguments = "`"$trayVbs`""
+        $shortcutTray.WorkingDirectory = $InstallDir
+        if (Test-Path -LiteralPath $targetIco) { $shortcutTray.IconLocation = "$targetIco,0" }
+        $shortcutTray.Description = "Codex Reset Checker 系統匣常駐小工具"
+        $shortcutTray.Save()
+        if ([IO.File]::Exists($trayLink)) {
+            [IO.File]::Replace($stagingLink, $trayLink, [NullString]::Value)
+        } else {
+            [IO.File]::Move($stagingLink, $trayLink)
+        }
+    } finally {
+        if ([IO.File]::Exists($stagingLink)) { [IO.File]::Delete($stagingLink) }
+    }
 
     # 4.3 桌面捷徑 (可選)
     if (-not $NoDesktopShortcut) {
