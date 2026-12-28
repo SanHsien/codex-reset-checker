@@ -39,3 +39,7 @@
 
 1. **macOS / Linux 平台原生包裝**：
    - 本 fork 為 Windows-first 維護線，雖然 Node.js 與 Shell 腳本具備跨平台能力，但 CI 與 gate 以 Windows 原生環境為主要保證。
+
+2. **R-10 Windows 安裝與解除安裝**
+   - 2026-12-28 新增僅在本 fork 的 main push 執行的 Windows CI。只用當次建置的 EXE，安裝前拒絕已有捷徑，保留原 User PATH 的值與型別。用一筆含空白的 PATH 測兩次安裝、開始功能表捷徑與解除安裝，結束後還原並重讀 PATH。
+   - 本機只驗證腳本會拒絕非 CI 執行。互動式系統匣、缺少 pwsh 的回退與失敗時保留視窗仍須另行驗收。

@@ -10,7 +10,7 @@
 
 | 項目 | 為什麼 | 驗收方式 | 建議執行者 | 證據 |
 | --- | --- | --- | --- | --- |
-| 核對修正後的 Windows 安裝與移除路徑 | 修正後的 PATH、系統匣與移除流程只有純函式測試，缺真實安裝／解除安裝的證據；`install.ps1` 寫 HKCU 的 User PATH 與開始功能表，不能在日常使用者環境跑，所以改在 Windows Sandbox 裡跑。2026-11-08 實查：`C:\Windows\System32\WindowsSandbox.exe` 存在；功能是否已啟用未能證實（`Get-WindowsOptionalFeature` 需系統管理員權限、非提升身分被拒；元件存放區的 Containers-DisposableClientVM 主套件狀態為 Staged），所以第一步先確認或啟用 | 在 Windows Sandbox 裡跑 `install.ps1`／`uninstall.ps1`：驗證單項 PATH 不黏連、系統匣讀取摘要、無 pwsh 可回退、查詢失敗保留視窗；移除後捷徑及安裝檔清乾淨且保留其他 PATH；結果寫回 `REVIEW.md` | Claude 主 session（agent-desktop 在 Sandbox 內操作）；若 Sandbox 功能未啟用，先由維護者以系統管理員啟用並重新開機 | [REVIEW.md:26](REVIEW.md)、[CHANGELOG.md:7](CHANGELOG.md)；純函式與解析已有 `tools/tests/test_windows_scripts.py`，缺的是真實安裝／解除安裝 |
+| 在隔離 Windows 桌面驗收系統匣 | 安裝、重裝與移除另有 [CI](tools/test_install_uninstall.ps1) 驗證。GitHub runner 無法證明使用者看到了視窗。 | 在 Windows Sandbox 確認系統匣讀取摘要、沒有 pwsh 時可回退，查詢失敗保留視窗。日常帳戶不跑安裝測試。 | 維護者 | [REVIEW.md](REVIEW.md) R-10 |
 
 ## 中期：等條件成立再做
 | 項目 | 觸發條件 | 驗收方式 | 建議執行者 | 證據 |
