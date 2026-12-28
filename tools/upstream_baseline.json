@@ -1,8 +1,8 @@
 {
   "repo": "https://github.com/doggy8088/codex-reset-checker.git",
   "branch": "main",
-  "reviewed_through": "b04cae63eb4dffddfe26da015b716a34bdf5e9a3",
-  "reviewed_date": "2026-10-25",
+  "reviewed_through": "502c79e805fceb5ef9bc249fda18efa93274bb9b",
+  "reviewed_date": "2026-12-29",
   "reviewed_pr_through": 4,
   "reviewed_issue_through": 0,
   "decision_log": "docs/DECISIONS.md"

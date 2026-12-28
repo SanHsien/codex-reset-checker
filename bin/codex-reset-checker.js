@@ -66,21 +66,24 @@ function paint(style, text) {
 
 function printUsage() {
   console.log(`用法：
-  node ./bin/codex-reset-checker.js [auth.json 路徑]
+  node ./bin/codex-reset-checker.js [auth.json 路徑 ...]
+
+  可一次查詢多個檔案，結果依輸入順序顯示。未提供路徑時使用預設登入檔。
 
 選項：
-  --auth <path>   指定 auth.json 路徑（未提供則依作業系統自動判斷）
-  --json          以單行 JSON 輸出查詢結果與標準化使用額度
-  --reset         經確認後使用一筆手動重置額度
-  --reset=<uuid>  以相同冪等鍵重試結果不明的重置操作
-  --force         與 --reset 搭配，略過互動確認直接重置
-  --time-format   日期時間顯示格式：local、utc 或 iso（預設 local）
+  --auth <path>     指定 auth.json 路徑，可重複指定或與位置參數混用
+  --show-email      顯示完整電子郵件地址（預設隱藏部分字元）
+  --json            輸出單行 JSON，單一路徑為物件，多路徑為陣列
+  --reset           經確認後使用一筆手動重置額度，限單一路徑
+  --reset=<uuid>    以相同冪等鍵重試結果不明的重置操作
+  --force           與 --reset 搭配，略過互動確認直接重置
+  --time-format     日期時間顯示格式：local、utc 或 iso（預設 local）
   -t, --exact-time  重設時間直接顯示確切時間，不顯示倒數
-  -w, --watch     持續監看；Spacebar 刷新，q 結束
-  --gui, --tray   在 Windows 啟動系統匣常駐圖示與儀表板
-  --hold          查詢後保持視窗開啟，等待按鍵後退出
-  -v, --version   顯示版本資訊
-  -h, --help      顯示說明`);
+  -w, --watch       持續監看，Spacebar 刷新，q 結束
+  --gui, --tray     在 Windows 啟動系統匣常駐圖示與儀表板
+  --hold            查詢後保持視窗開啟，等待按鍵後退出
+  -v, --version     顯示版本資訊
+  -h, --help        顯示說明`);
 }
 
 function printVersion() {
@@ -88,7 +91,8 @@ function printVersion() {
 }
 
 function getCliOptions(cliArgs) {
-  let authPath = null;
+  const authPaths = [];
+  let showEmail = false;
   let json = false;
   let watch = false;
   let reset = false;
@@ -120,6 +124,12 @@ function getCliOptions(cliArgs) {
 
     if (arg === '--hold') {
       hold = true;
+      continue;
+    }
+
+    if (arg === '--show-email') {
+      if (showEmail) throw new Error('--show-email 只能指定一次');
+      showEmail = true;
       continue;
     }
 
@@ -224,11 +234,7 @@ function getCliOptions(cliArgs) {
         throw new Error('--auth 需要指定 auth.json 路徑');
       }
 
-      if (authPath) {
-        throw new Error('--auth 只能指定一次');
-      }
-
-      authPath = value;
+      authPaths.push(value);
       i += 1;
       continue;
     }
@@ -239,20 +245,12 @@ function getCliOptions(cliArgs) {
         throw new Error('--auth 需要指定 auth.json 路徑');
       }
 
-      if (authPath) {
-        throw new Error('--auth 只能指定一次');
-      }
-
-      authPath = value;
+      authPaths.push(value);
       continue;
     }
 
     if (!arg.startsWith('-')) {
-      if (authPath) {
-        throw new Error('只能指定一個 auth.json 路徑');
-      }
-
-      authPath = arg;
+      authPaths.push(arg);
       continue;
     }
 
@@ -271,16 +269,20 @@ function getCliOptions(cliArgs) {
     throw new Error('--force 只能與 --reset 一起使用');
   }
 
-  if (authPath) {
-    return { authPath, json, watch, reset, resetRequestId, force, timeFormat, exactTime, gui, hold };
+  if (reset && authPaths.length > 1) {
+    throw new Error('--reset 只能指定一個 auth.json 路徑');
   }
 
-  const home = process.platform === 'win32'
-    ? process.env.USERPROFILE || os.homedir()
-    : os.homedir();
+  if (authPaths.length <= 1 && !authPaths[0]) {
+    const home = process.platform === 'win32'
+      ? process.env.USERPROFILE || os.homedir()
+      : os.homedir();
+    authPaths[0] = path.join(home, '.codex', 'auth.json');
+  }
 
   return {
-    authPath: path.join(home, '.codex', 'auth.json'),
+    ...(authPaths.length > 1 ? { authPaths } : { authPath: authPaths[0] }),
+    ...(showEmail ? { showEmail } : {}),
     json,
     watch,
     reset,
@@ -462,14 +464,16 @@ function loadAuth(authPath) {
   }
 
   if (!fs.existsSync(authPath)) {
-    throw new Error(`找不到 auth.json：${authPath}`);
+    throw new Error(`找不到 auth.json：${maskEmailAddresses(authPath)}`);
   }
 
   try {
     const raw = fs.readFileSync(authPath, 'utf8');
     return JSON.parse(raw);
   } catch (error) {
-    throw new Error(`讀取或解析 auth.json 失敗：${error.message}`);
+    // JSON.parse 可能把信箱或權杖所在的檔案片段放進錯誤訊息。
+    const detail = error instanceof SyntaxError ? 'JSON 格式錯誤' : maskEmailAddresses(error.message);
+    throw new Error(`讀取或解析 auth.json 失敗：${detail}`);
   }
 }
 
@@ -486,7 +490,7 @@ function loadCredentials(authPath) {
   return {
     accessToken,
     accountId,
-    idToken: tokens.id_token,
+    ...getIdTokenInfo(tokens.id_token),
   };
 }
 
@@ -508,15 +512,15 @@ function sanitizeSensitiveText(value, sensitiveValues = []) {
     }
   }
 
-  return text.replace(/(Bearer\s+)[^\s"'`,}]+/gi, '$1[已隱藏]');
+  return maskEmailAddresses(text.replace(/(Bearer\s+)[^\s"'`,}]+/gi, '$1[已隱藏]'));
 }
 
 function getErrorMessage(error) {
   if (error && typeof error.message === 'string' && error.message) {
-    return error.message;
+    return maskEmailAddresses(error.message);
   }
 
-  return String(error || '未知錯誤');
+  return maskEmailAddresses(String(error || '未知錯誤'));
 }
 
 function buildApiHeaders(accessToken, accountId) {
@@ -1177,6 +1181,14 @@ function clearTerminal(output = process.stdout) {
   }
 }
 
+function trackPrintedLine(renderState, line) {
+  if (!renderState) return;
+  const columns = getCurrentTerminalWidth();
+  for (const part of line.split('\n')) {
+    renderState.row += columns ? Math.max(1, Math.ceil(textDisplayWidth(part) / columns)) : 1;
+  }
+}
+
 function buildUsageProgressBar(remainingPercent, width = USAGE_BAR_WIDTH, color = 'green') {
   if (remainingPercent === null || remainingPercent === undefined) {
     return paint('gray', '─'.repeat(width));
@@ -1196,7 +1208,7 @@ function getUsageCardTitle(label, windowType) {
     return suffix;
   }
 
-  return `${label} ${suffix}`;
+  return `${maskEmailAddresses(String(label))} ${suffix}`;
 }
 
 function supportsTerminalHyperlinks(output = process.stdout, environment = process.env) {
@@ -1442,13 +1454,14 @@ function getUsageCards(usage) {
 function printUsageSection(usage, layout, displayOptions = {}) {
   console.log(paint('bold', '使用額度'));
 
+  const renderState = displayOptions.renderState || null;
   const cards = getUsageCards(usage);
   if (!cards.length) {
     console.log('- 使用額度資料不可用');
+    if (renderState) renderState.row += 2;
     return;
   }
 
-  const renderState = displayOptions.renderState || null;
   if (renderState) {
     renderState.row += 1;
   }
@@ -1561,7 +1574,7 @@ function getCreditCardLines(index, credit, displayOptions = {}) {
   const expiresAt = formatDateTime(credit.expires_at, timeFormat, { withSeconds: false });
   const remaining = compactRemaining(credit.expires_at);
   const idx = String(index + 1).padStart(3, '0');
-  const status = credit.status != null ? credit.status : 'N/A';
+  const status = credit.status != null ? maskEmailAddresses(String(credit.status)) : 'N/A';
   const statusLine = `${paint(mood.color, mood.icon)} ${paint('dim', `status=${status}`)}${
     mood.tone ? ` ${paint(mood.color, mood.tone)}` : ''
   }`;
@@ -1638,7 +1651,7 @@ function formatPlanName(planType) {
     return 'N/A';
   }
 
-  const normalized = planType.trim().toLowerCase();
+  const normalized = maskEmailAddresses(planType.trim().toLowerCase());
   const knownPlans = {
     free: 'Free',
     plus: 'Plus',
@@ -1699,39 +1712,104 @@ function getSubscriptionExpiresAt(accountStatus, accountId) {
     : null;
 }
 
-function getSubscriptionActiveUntil(idToken) {
-  const payloadSegment = typeof idToken === 'string' ? idToken.split('.')[1] : null;
-  if (!payloadSegment) {
-    return null;
-  }
+const EMAIL_LOCAL_PART = /[\p{L}\p{M}\p{N}._%+!#$&'*=?^\x60{|}~-]+/gu;
+const EMAIL_PATTERN = new RegExp(
+  String.raw`^${EMAIL_LOCAL_PART.source}@[\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)*$`,
+  'u'
+);
 
+function normalizeEmail(value) {
+  const email = typeof value === 'string' ? value.trim() : '';
+  return EMAIL_PATTERN.test(email) ? email : null;
+}
+
+function maskEmailAddresses(text) {
+  if (!text.includes('@')) return text;
+  // 按連續字元掃描，避免在很長的 API 訊息裡對每個字元重複搜尋 @。
+  return text.replace(EMAIL_LOCAL_PART, (local, offset) => {
+    if (text[offset + local.length] !== '@' || /^.{0,2}\*{3}.?$/u.test(local)) return local;
+    const chars = Array.from(local);
+    const prefix = chars.length >= 5 ? chars.slice(0, 2).join('') : chars.length > 1 ? chars[0] : '';
+    const suffix = chars.length >= 3 ? chars[chars.length - 1] : '';
+    return `${prefix}***${suffix}`;
+  });
+}
+
+function getDisplayEmail(idEmail, usageRaw, showEmail) {
+  const email = idEmail || normalizeEmail(usageRaw?.email);
+  return email && !showEmail ? maskEmailAddresses(email) : email;
+}
+
+function getIdTokenInfo(idToken) {
+  const payloadSegment = typeof idToken === 'string' ? idToken.split('.')[1] : null;
+  let payload = null;
   try {
-    const payload = JSON.parse(
-      Buffer.from(payloadSegment.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')
-    );
-    const authClaims = isObject(payload) ? payload['https://api.openai.com/auth'] : null;
-    return isObject(authClaims) ? authClaims.chatgpt_subscription_active_until ?? null : null;
-  } catch (error) {
-    return null;
+    if (payloadSegment) {
+      payload = JSON.parse(Buffer.from(payloadSegment, 'base64').toString('utf8'));
+    }
+  } catch {
+    // id_token 只提供顯示資訊，無法解讀時仍可使用 access_token 查詢。
   }
+  return {
+    email: normalizeEmail(payload?.email) ||
+      normalizeEmail(payload?.['https://api.openai.com/profile']?.email),
+    renewalAtFallback: payload?.['https://api.openai.com/auth']?.chatgpt_subscription_active_until ?? null,
+  };
+}
+
+function buildHeaderField(label, value, contentWidth, style = 'cyan') {
+  const prefix = `${paint('dim', label)}：`;
+  const indent = textDisplayWidth(prefix);
+  const available = Math.max(2, contentWidth - indent);
+  if (textDisplayWidth(value) <= available) return [prefix + paint(style, value)];
+
+  // 優先保留整段網域、日期、時間與時區，單段過長時才按字元換行。
+  const lines = [];
+  let line = '';
+  let width = 0;
+  for (const part of value.split(/(?=[ @])/)) {
+    if (line && width + textDisplayWidth(part) > available) {
+      lines.push(line);
+      line = '';
+      width = 0;
+    }
+    for (const char of part) {
+      if (!line && char === ' ') continue;
+      const charWidth = textDisplayWidth(char);
+      if (width + charWidth > available) {
+        lines.push(line);
+        line = '';
+        width = 0;
+      }
+      line += char;
+      width += charWidth;
+    }
+  }
+  lines.push(line);
+  return lines.map((part, index) =>
+    (index === 0 ? prefix : ' '.repeat(indent)) + paint(style, part)
+  );
 }
 
 function buildHeaderDetailLines(nowText, contentWidth, accountInfo = {}) {
-  const queryTime = `${paint('dim', '查詢時間')}：${paint('cyan', nowText)}`;
-  const plan = `${paint('dim', '方案')}：${paint('cyan', formatPlanName(accountInfo.planType))}`;
-  const renewal = `${paint('dim', '續約時間')}：${paint(
-    'cyan',
-    formatRenewalTime(accountInfo.renewalAt, accountInfo.timeFormat)
-  )}`;
-  const accountSummary = `${plan}  ${renewal}`;
-  const inlinePadding = contentWidth - textDisplayWidth(queryTime) - textDisplayWidth(accountSummary);
-
-  if (inlinePadding >= 1) {
-    return [`${queryTime}${' '.repeat(inlinePadding)}${accountSummary}`];
-  }
-
-  const summaryPadding = Math.max(0, contentWidth - textDisplayWidth(accountSummary));
-  return [queryTime, `${' '.repeat(summaryPadding)}${accountSummary}`];
+  const renewal = formatRenewalTime(accountInfo.renewalAt, accountInfo.timeFormat);
+  const rows = [
+    [
+      buildHeaderField('電子郵件', accountInfo.email || 'N/A', contentWidth, 'bold'),
+      buildHeaderField('使用方案', formatPlanName(accountInfo.planType), contentWidth),
+    ],
+    [
+      buildHeaderField('查詢時間', nowText, contentWidth),
+      buildHeaderField('續約時間', renewal, contentWidth),
+    ],
+  ];
+  const rightWidth = Math.max(...rows.map(([, right]) => textDisplayWidth(right[0])));
+  return rows.flatMap(([left, right]) => {
+    if (left.length > 1 || right.length > 1) return [...left, ...right];
+    const space = contentWidth - textDisplayWidth(left[0]);
+    const gap = space - (space >= rightWidth + 2 ? rightWidth : textDisplayWidth(right[0]));
+    return gap >= 2 ? [left[0] + ' '.repeat(gap) + right[0]] : [...left, ...right];
+  });
 }
 
 function buildWatchControlsLine(countdownSeconds, lineWidth, showToggleHint = false) {
@@ -1756,10 +1834,6 @@ function printHeader(contentWidth = null, watchOptions = {}) {
   const terminalWidth = getCurrentTerminalWidth();
   const resolvedContentWidth = contentWidth ||
     (terminalWidth ? Math.max(1, terminalWidth - 4) : USAGE_CARD_WIDTH);
-  const title = centerText(
-    paint('bold', `Codex 額度查詢 (v${APP_VERSION})`),
-    resolvedContentWidth
-  );
   const detailLines = buildHeaderDetailLines(nowText, resolvedContentWidth, watchOptions);
   const headerContentWidth = Math.max(
     resolvedContentWidth,
@@ -1781,7 +1855,10 @@ function printHeader(contentWidth = null, watchOptions = {}) {
 
 function printManualResetSection(credits, layout, displayOptions = {}) {
   console.log(paint('bold', '手動重置額度'));
-  printCredits(credits, layout, displayOptions);
+  const printedLines = printCredits(credits, layout, displayOptions);
+  if (displayOptions.renderState) {
+    displayOptions.renderState.row += 1 + printedLines;
+  }
 }
 
 function prepareCreditCards(credits, minimumContentWidth = CREDIT_WIDTH, displayOptions = {}) {
@@ -1852,15 +1929,14 @@ function getManualResetLayout(credits, displayOptions = {}) {
 function printCredits(credits, layout = getManualResetLayout(credits), displayOptions = {}) {
   if (!layout.cards.length) {
     printNoCreditsBox(layout);
-    return;
+    return 3;
   }
 
   if (layout.twoColumns) {
-    printCreditCardsInTwoColumns(layout.cards, layout.terminalWidth, layout.contentWidth);
-    return;
+    return printCreditCardsInTwoColumns(layout.cards, layout.terminalWidth, layout.contentWidth);
   }
 
-  printCreditCardsInSingleColumn(layout.cards);
+  return printCreditCardsInSingleColumn(layout.cards);
 }
 
 function printNoCreditsBox(layout) {
@@ -1966,8 +2042,9 @@ function compareUsageDecrease(beforeUsage, afterUsage) {
   };
 }
 
-function printResetPreview(availableCount, usage) {
+function printResetPreview(availableCount, usage, email) {
   console.log(paint('bold', '準備重置 Codex 用量'));
+  if (email) console.log(`${paint('dim', '電子郵件')}：${paint('bold', email)}`);
   console.log(`可用手動重置額度：${availableCount}`);
 
   const windows = getUsageWindowEntries(usage)
@@ -2046,7 +2123,7 @@ function printResetVerificationWarnings(beforeState, afterState) {
 }
 
 async function runReset(options, dependencies = {}) {
-  const { accessToken, accountId } = loadCredentials(options.authPath);
+  const { accessToken, accountId, email } = loadCredentials(options.authPath);
   const requestRateLimitFunction = dependencies.requestRateLimitFunction || requestRateLimit;
   const requestUsageFunction = dependencies.requestUsageFunction || requestUsage;
   const requestConsumeResetFunction =
@@ -2089,7 +2166,7 @@ async function runReset(options, dependencies = {}) {
     );
   }
 
-  printResetPreview(availableCount, usage);
+  printResetPreview(availableCount, usage, getDisplayEmail(email, usageRequest.value, options.showEmail));
   if (options.force) {
     console.log('已指定 --force，略過互動確認並直接執行重置。');
   } else {
@@ -2189,10 +2266,7 @@ async function runReset(options, dependencies = {}) {
   };
 }
 
-async function runOnce(options) {
-  const authPath = options.authPath;
-  const { accessToken, accountId, idToken } = loadCredentials(authPath);
-
+async function queryAccount({ accessToken, accountId, email, renewalAtFallback }) {
   const [rateLimitRequest, usageRequest, accountRequest] = await Promise.allSettled([
     requestRateLimit(accessToken, accountId),
     requestUsage(accessToken, accountId),
@@ -2228,56 +2302,149 @@ async function runOnce(options) {
   }
   const accountStatus = accountRequest.status === 'fulfilled' ? accountRequest.value : null;
 
-  return renderOutput(result, usage, usageRaw, usageError, accountStatus, {
-    ...options,
-    accessToken,
+  return {
+    rateLimit: result,
+    usage,
+    usageRaw,
+    usageError,
+    accountStatus,
     accountId,
-    renewalAtFallback: getSubscriptionActiveUntil(idToken),
+    email,
+    renewalAtFallback,
+  };
+}
+
+async function queryResults(options) {
+  const paths = options.authPaths || [options.authPath];
+  const sensitiveValues = [];
+  const requests = await Promise.allSettled(paths.map(async (authPath) => {
+    const credentials = loadCredentials(authPath);
+    // 帳戶狀態回應可能同時包含本次查詢的其他帳號。
+    sensitiveValues.push(credentials.accessToken, credentials.accountId);
+    return queryAccount(credentials);
+  }));
+
+  return requests.map((request, index) => {
+    const authPath = options.authPaths ? maskEmailAddresses(paths[index]) : undefined;
+    if (request.status === 'rejected') {
+      if (!options.authPaths) throw request.reason;
+      const error = sanitizeSensitiveText(getErrorMessage(request.reason), sensitiveValues);
+      return { authPath, data: { error } };
+    }
+    return prepareResult(request.value, options, sensitiveValues, authPath);
   });
 }
 
-function renderOutput(result, usage, usageRaw, usageError, accountStatus, options) {
-  const accessToken = options.accessToken;
-  const accountId = options.accountId;
-  const renewalAtFallback = options.renewalAtFallback ?? null;
+function sanitizeJson(value, sensitiveValues) {
+  if (typeof value === 'string') return sanitizeSensitiveText(value, sensitiveValues);
+  if (Array.isArray(value)) return value.map((item) => sanitizeJson(item, sensitiveValues));
+  if (!isObject(value)) return value;
 
+  const sanitized = Object.create(null);
+  for (const [key, item] of Object.entries(value)) {
+    // accounts 以帳號識別值為鍵，遮罩後仍要保留每一筆資料。
+    const label = sensitiveValues.includes(key) ? '[已隱藏]' : maskEmailAddresses(key);
+    let name = label;
+    let suffix = 2;
+    while (name in sanitized) name = `${label} ${suffix++}`;
+    sanitized[name] = sanitizeJson(item, sensitiveValues);
+  }
+  return sanitized;
+}
+
+// 先選好續約時間並遮罩訊息，監看重繪時就不必保留登入憑證。
+function prepareResult({ accountId, email, ...data }, options, sensitiveValues, authPath) {
+  data.email = getDisplayEmail(email, data.usageRaw, options.showEmail);
+  const message = data.usageError
+    ? sanitizeSensitiveText(getErrorMessage(data.usageError), sensitiveValues)
+    : null;
+  const source = authPath ? `${authPath}：` : '';
+  const warning = message
+    ? `警告：${source}使用額度查詢失敗，仍顯示手動重置額度。${message}`
+    : null;
+
+  if (!options.json) {
+    const renewalAt = getSubscriptionExpiresAt(data.accountStatus, accountId) ?? data.renewalAtFallback;
+    return { authPath, data, warning, renewalAt };
+  }
+
+  const output = {
+    ...data.rateLimit,
+    usage: data.usage,
+    usage_raw: data.usageRaw,
+    account_status: data.accountStatus,
+  };
+  if (message) output.usage_error = message;
+  const sanitized = sanitizeJson(output, sensitiveValues);
+  sanitized.email = data.email;
+  if (authPath) sanitized.auth_path = authPath;
+  return { authPath, data, warning, json: sanitized };
+}
+
+async function runOnce(options) {
+  const results = await queryResults(options);
+  renderResults(results, options);
+  return options.authPaths ? results.map((result) => result.data) : results[0].data;
+}
+
+function renderResults(results, options) {
   if (typeof options.beforeWatchRender === 'function') {
     options.beforeWatchRender();
   }
 
-  if (usageError) {
-    const message = sanitizeSensitiveText(getErrorMessage(usageError), [accessToken, accountId]);
-    if (options.json) {
-      console.error(paint('yellow', `警告：使用額度查詢失敗，仍顯示手動重置額度。${message}`));
+  const json = [];
+  let lineWidth = 0;
+  for (const { authPath, data, warning, renewalAt, json: row } of results) {
+    if (data.error) {
+      const message = data.error.endsWith(`：${authPath}`) ? data.error : `${authPath}：${data.error}`;
+      const line = paint('red', `錯誤：${message}`);
+      console.error(line);
+      if (process.stderr.isTTY) trackPrintedLine(options.renderState, line);
+      if (options.json) json.push({ auth_path: authPath, error: data.error });
+      continue;
     }
+
+    if (options.json) {
+      if (warning) console.error(paint('yellow', warning));
+      json.push(row);
+      continue;
+    }
+
+    if (authPath) {
+      const label = paint(data.email ? 'dim' : 'bold', `auth.json：${authPath}`);
+      if (lineWidth) {
+        console.log('');
+        if (options.renderState) options.renderState.row += 1;
+      }
+      console.log(label);
+      trackPrintedLine(options.renderState, label);
+    }
+    lineWidth = Math.max(lineWidth, printAccount(data, renewalAt, warning, options));
   }
 
   if (options.json) {
-    const output = {
-      ...result,
-      usage,
-      usage_raw: usageRaw,
-      account_status: accountStatus,
-    };
-
-    if (usageError) {
-      output.usage_error = sanitizeSensitiveText(getErrorMessage(usageError), [
-        accessToken,
-        accountId,
-      ]);
-    }
-
-    console.log(sanitizeSensitiveText(JSON.stringify(output), [accessToken, accountId]));
-    return {
-      rateLimit: result,
-      usage,
-      usageRaw,
-      usageError,
-      accountStatus,
-      renewalAtFallback,
-    };
+    console.log(JSON.stringify(options.authPaths ? json : json[0]));
+  } else if (options.watch) {
+    printWatchFooter(lineWidth, options);
   }
+}
 
+function renderOutput(result, usage, usageRaw, usageError, accountStatus, options) {
+  const report = prepareResult({
+    rateLimit: result,
+    usage,
+    usageRaw,
+    usageError,
+    accountStatus,
+    accountId: options.accountId,
+    email: normalizeEmail(options.email),
+    renewalAtFallback: options.renewalAtFallback ?? null,
+  }, options, [options.accessToken, options.accountId]);
+  renderResults([report], options);
+  return report.data;
+}
+
+function printAccount({ rateLimit: result, usage, usageRaw, email }, renewalAt, warning, options) {
   const credits = Array.isArray(result.credits)
     ? result.credits
     : Array.isArray(result.items)
@@ -2300,41 +2467,37 @@ function renderOutput(result, usage, usageRaw, usageError, accountStatus, option
   const usageLayout = getUsageLayout(usageCards, manualResetLayout.totalWidth);
 
   printHeader(usageLayout.boxContentWidth, {
+    email,
     planType: usageRaw && typeof usageRaw === 'object' ? usageRaw.plan_type : null,
-    renewalAt: getSubscriptionExpiresAt(accountStatus, accountId) ?? renewalAtFallback,
+    renewalAt,
     timeFormat: displayOptions.timeFormat,
     renderState: displayOptions.renderState,
   });
-  if (usageError) {
-    const message = sanitizeSensitiveText(getErrorMessage(usageError), [accessToken, accountId]);
-    console.error(paint('yellow', `警告：使用額度查詢失敗，仍顯示手動重置額度。${message}`));
+  if (warning) {
+    console.error(paint('yellow', warning));
+    if (process.stderr.isTTY) trackPrintedLine(options.renderState, warning);
   }
   printUsageSection(usage, usageLayout, displayOptions);
   console.log('');
+  if (displayOptions.renderState) displayOptions.renderState.row += 1;
   printManualResetSection(credits, manualResetLayout, displayOptions);
-  if (options.watch) {
-    console.log('');
-    const countdownSeconds = typeof options.getWatchCountdownSeconds === 'function'
-      ? options.getWatchCountdownSeconds()
-      : null;
-    const lineWidth = usageLayout.boxContentWidth + 4;
-    const controlsLine = buildWatchControlsLine(countdownSeconds, lineWidth, true);
-    console.log(controlsLine);
-    if (typeof options.onWatchFooterRendered === 'function') {
-      options.onWatchFooterRendered({
-        lineWidth: Math.max(lineWidth, textDisplayWidth(controlsLine)),
-      });
-    }
-  }
+  return usageLayout.boxContentWidth + 4;
+}
 
-  return {
-    rateLimit: result,
-    usage,
-    usageRaw,
-    usageError,
-    accountStatus,
-    renewalAtFallback,
-  };
+function printWatchFooter(lineWidth, options) {
+  console.log('');
+  const countdownSeconds = typeof options.getWatchCountdownSeconds === 'function'
+    ? options.getWatchCountdownSeconds()
+    : null;
+  const controlsLine = buildWatchControlsLine(countdownSeconds, lineWidth, true);
+  console.log(controlsLine);
+  if (options.renderState) options.renderState.row += 1;
+  trackPrintedLine(options.renderState, controlsLine);
+  if (typeof options.onWatchFooterRendered === 'function') {
+    options.onWatchFooterRendered({
+      lineWidth: Math.max(lineWidth, textDisplayWidth(controlsLine)),
+    });
+  }
 }
 
 function startWatch(options, dependencies = {}) {
@@ -2343,14 +2506,9 @@ function startWatch(options, dependencies = {}) {
   const signalEmitter = dependencies.signalEmitter || process;
   let lastRenderData = null;
   const refreshFunction = dependencies.refreshFunction || (async (watchOptions) => {
-    const data = await runOnce({
-      ...options,
-      ...watchOptions,
-    });
-    if (data && typeof data === 'object') {
-      lastRenderData = data;
-    }
-    return data;
+    const results = await queryResults(options);
+    renderResults(results, { ...options, ...watchOptions });
+    if (!options.json) lastRenderData = results;
   });
   const setIntervalFunction = dependencies.setIntervalFunction || setInterval;
   const clearIntervalFunction = dependencies.clearIntervalFunction || clearInterval;
@@ -2388,7 +2546,7 @@ function startWatch(options, dependencies = {}) {
     let screenPrepared = false;
     return () => {
       if (!screenPrepared) {
-        clearTerminal(output);
+        if (!options.json) clearTerminal(output);
         renderState.row = 0;
         renderState.zones.length = 0;
         screenPrepared = true;
@@ -2459,24 +2617,16 @@ function startWatch(options, dependencies = {}) {
         const prepareScreen = createPrepareScreen();
 
         try {
-          renderOutput(
-            lastRenderData.rateLimit,
-            lastRenderData.usage,
-            lastRenderData.usageRaw,
-            lastRenderData.usageError,
-            lastRenderData.accountStatus,
-            {
-              ...options,
-              renewalAtFallback: lastRenderData.renewalAtFallback,
-              beforeWatchRender: prepareScreen,
-              getWatchCountdownSeconds: getCountdownSeconds,
-              onWatchFooterRendered: (state) => {
-                footerState = state;
-              },
-              exactTime: exactTimeMode,
-              renderState,
-            }
-          );
+          renderResults(lastRenderData, {
+            ...options,
+            beforeWatchRender: prepareScreen,
+            getWatchCountdownSeconds: getCountdownSeconds,
+            onWatchFooterRendered: (state) => {
+              footerState = state;
+            },
+            exactTime: exactTimeMode,
+            renderState,
+          });
         } catch (error) {
           prepareScreen();
           console.error(paint('red', `錯誤：重新繪製失敗：${getErrorMessage(error)}`));
@@ -2494,8 +2644,11 @@ function startWatch(options, dependencies = {}) {
       return;
     }
 
-    const hit = renderState.zones.some(
-      (zone) => zone.row === event.row && event.col >= zone.colStart && event.col <= zone.colEnd
+    // 多個帳號可能超過視窗高度，最後一行換行後游標也會占一列。
+    const { rows } = getTerminalSize(output);
+    const scrolled = rows ? Math.max(0, renderState.row + 1 - rows) : 0;
+    const hit = renderState.zones.some((zone) =>
+      zone.row === event.row + scrolled && event.col >= zone.colStart && event.col <= zone.colEnd
     );
     if (!hit) {
       return;
@@ -2579,7 +2732,7 @@ function startWatch(options, dependencies = {}) {
 
   const handleSignal = () => {
     stop();
-    if (output && typeof output.write === 'function') {
+    if (!options.json && output && typeof output.write === 'function') {
       output.write('\n');
     }
   };
@@ -2619,7 +2772,7 @@ function startWatch(options, dependencies = {}) {
       input.setRawMode(true);
       rawModeChanged = true;
     }
-    if (output && typeof output.write === 'function') {
+    if (!options.json && output && typeof output.write === 'function') {
       output.write('\x1b[?1000h');
       mouseTrackingEnabled = true;
     }
@@ -2749,7 +2902,10 @@ async function main() {
     return;
   }
 
-  await runOnce(options);
+  const results = await runOnce(options);
+  if (options.authPaths && results.some((result) => result.error)) {
+    process.exitCode = 1;
+  }
   if (shouldHold) {
     await waitForExitOrAction(options);
   }
