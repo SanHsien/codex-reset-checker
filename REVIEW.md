@@ -43,3 +43,4 @@
 2. **R-10 Windows 安裝與解除安裝**
    - 2026-12-28 新增僅在本 fork 的 main push 執行的 Windows CI。只用當次建置的 EXE，安裝前拒絕已有捷徑，保留原 User PATH 的值與型別。用一筆含空白的 PATH 測兩次安裝、開始功能表捷徑與解除安裝，結束後還原並重讀 PATH。
    - 本機只驗證腳本會拒絕非 CI 執行。互動式系統匣、缺少 pwsh 的回退與失敗時保留視窗仍須另行驗收。
+   - [首次實跑](https://github.com/SanHsien/codex-reset-checker/actions/runs/52294678254/job/161726483939) 在英文 Windows 重現 `WScript.Shell` 將繁中捷徑名稱寫成問號，安裝程式仍輸出成功。2026-12-28 於 `ee8e374` 修正。先寫英數暫存檔，再用 Unicode 路徑移到原檔名。重裝時原子取代舊檔。暫存資料夾實測連續建立兩次，只留下同一個繁中捷徑，內容指向第二次的啟動檔。Windows 本機門禁 46 項 Python 測試及 Node 測試通過。
