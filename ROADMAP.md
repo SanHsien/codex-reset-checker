@@ -8,13 +8,12 @@
 
 ## 近期：可以直接動手
 
-| 項目 | 為什麼 | 驗收方式 | 建議執行者 | 證據 |
-| --- | --- | --- | --- | --- |
-| 在隔離 Windows 桌面驗收系統匣 | 安裝、重裝與移除另有 [CI](tools/test_install_uninstall.ps1) 驗證。GitHub runner 無法證明使用者看到了視窗。 | 在 Windows Sandbox 確認系統匣讀取摘要、沒有 pwsh 時可回退，查詢失敗保留視窗。日常帳戶不跑安裝測試。 | 維護者 | [REVIEW.md](REVIEW.md) R-10 |
+目前沒有可直接執行的項目。驗收條件與已完成的檢查列在中期。
 
 ## 中期：等條件成立再做
 | 項目 | 觸發條件 | 驗收方式 | 建議執行者 | 證據 |
 | --- | --- | --- | --- | --- |
+| 在隔離 Windows 桌面驗收系統匣 | 等有 Windows Sandbox 或同等隔離的 Windows 測試桌面。安裝、重裝與移除另有 [CI](tools/test_install_uninstall.ps1) 驗證。GitHub runner 無法證明使用者看到了視窗。 | 在 Windows Sandbox 確認系統匣讀取摘要、沒有 pwsh 時可回退，查詢失敗保留視窗。日常帳戶不跑安裝測試。 | 維護者 | [REVIEW.md](REVIEW.md) R-10 |
 | 發布包含 Windows 修正的執行檔 | 安裝與產品驗收通過，維護者授權發行 | 更新版本及 Scoop 所需資訊；重建執行檔並核對來源與雜湊，tag、Release、可下載資產一致，下載版 smoke 通過 | Codex | [AGENTS.md:78](AGENTS.md)、[CHANGELOG.md:3](CHANGELOG.md)、[tools/build_exe.ps1:50](tools/build_exe.ps1) |
 | 收緊建置成功判斷 | 準備發布新版，或確認不再允許沿用舊執行檔 | 以編譯失敗／舊 exe 存在與 postject 非零案例驗證；失敗不可把舊產物標成本次成功，正常產物能執行 `--version` | Codex | [tools/build_exe.ps1:78](tools/build_exe.ps1)、[tools/build_exe.ps1:85](tools/build_exe.ps1)；深掃報告（2026-10-27）的既有取捨 |
 | 重審 Ruff 延後版本 | freshness 顯示超過已審精度的新版本 | 用新版本跑 `ruff check --select E9,F tools` 與維護測試；保持下限的相容承諾，採用或續延附理由 | Codex | [docs/DECISIONS.md:52](docs/DECISIONS.md) |
